@@ -21,7 +21,7 @@ export interface CloudAccountSource {
  * "client_DUMMY_ID" placeholder. Only a real /v1/client response has an id.
  */
 const PLACEHOLDER_CLIENT_IDS = new Set(["client_init", "client_DUMMY_ID"]);
-const isClientFromClerkApi = (
+export const isClientFromClerkApi = (
   client: { readonly id?: string | null | undefined } | null | undefined,
 ) => Boolean(client?.id) && !PLACEHOLDER_CLIENT_IDS.has(client?.id ?? "");
 

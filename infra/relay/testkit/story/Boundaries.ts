@@ -859,6 +859,12 @@ const makeRealSqliteHookInbox = (httpClient: HttpClient.HttpClient) => {
 export interface RelayContextOptions {
   readonly config?: Partial<RelayConfiguration.RelayConfiguration["Service"]>;
   readonly recordSpans?: boolean;
+  /** Replace the fake identity provider, as `scripts/local-relay.ts` does. */
+  readonly identity?: Layer.Layer<
+    IdentityProvider.IdentityProvider,
+    never,
+    RelayConfiguration.RelayConfiguration
+  >;
 }
 
 export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function* (
@@ -970,7 +976,7 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
   const layerRuntime = RelayRuntime.layerRelayRuntime.pipe(
     Layer.provideMerge(cloudflare.layer.pipe(Layer.provide(CloudflareApiPause.layer))),
     Layer.provideMerge(Layer.mergeAll(hookInbox.layer, layerAccountEmails, layerQueues)),
-    Layer.provideMerge(identity.layer),
+    Layer.provideMerge(options.identity ?? identity.layer),
     Layer.provideMerge(http.layer),
     Layer.provideMerge(pglite.layer),
     Layer.provideMerge(Layer.succeed(RelayConfiguration.RelayConfiguration, config)),
@@ -1154,6 +1160,7 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
     spans,
     boundaryCalls,
     runtimeContext,
+    httpEffect,
     fetch,
     run,
     runCron,
