@@ -14,6 +14,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { findErrorTraceId } from "../errors/errorTrace.ts";
 import * as ManagedRelay from "./managedRelay.ts";
+import { managedRelayAccountSessionsAtom } from "./managedRelayAccountSessions.ts";
 import { relayProtectedErrorText } from "./errorPresentation.ts";
 
 const DEFAULT_STALE_TIME_MS = 15_000;
@@ -220,8 +221,12 @@ function requireSessionClerkToken(
   accountId: string,
   action: keyof typeof SIGN_IN_BEFORE,
 ): Effect.Effect<string, ManagedRelaySessionError> {
-  const session = registry.get(managedRelaySessionAtom);
-  if (!session || session.accountId !== accountId) {
+  const current = registry.get(managedRelaySessionAtom);
+  const session =
+    current?.accountId === accountId
+      ? current
+      : registry.get(managedRelayAccountSessionsAtom).get(accountId);
+  if (!session) {
     return Effect.fail(new ManagedRelaySessionError(translatableMessage(SIGN_IN_BEFORE[action])));
   }
   return readSessionClerkToken(session);
@@ -278,8 +283,12 @@ function requireClerkToken(
   get: Atom.AtomContext,
   accountId: string,
 ): Effect.Effect<string, ManagedRelaySessionError> {
-  const session = get(managedRelaySessionAtom);
-  if (!session || session.accountId !== accountId) {
+  const current = get(managedRelaySessionAtom);
+  const session =
+    current?.accountId === accountId
+      ? current
+      : get(managedRelayAccountSessionsAtom).get(accountId);
+  if (!session) {
     return Effect.fail(
       new ManagedRelaySessionError(
         translatableMessage(msg("Sign in to T3 Connect before loading relay data.")),
