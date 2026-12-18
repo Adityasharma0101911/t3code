@@ -16,6 +16,10 @@ import { useEffect, type ReactNode } from "react";
 import { environmentCatalog } from "../connection/catalog";
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  createMultiAccountManagedRelayService,
+  multiAccountEnabled,
+} from "./managedAuthMultiAccount";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
 
 export function deactivateManagedRelayAuthentication(): void {
@@ -39,6 +43,13 @@ function clerkTokenReader(clerk: ClerkInstance): () => Promise<string | null> {
     clerk.session ? await clerk.session.getToken(resolveRelayClerkTokenOptions()) : null;
 }
 
+const resetRelayTokenCache = () =>
+  settleAsyncResult(() =>
+    runtime.runPromiseExit(
+      ManagedRelay.ManagedRelayClient.pipe(Effect.flatMap((client) => client.resetTokenCache)),
+    ),
+  );
+
 // A failed route removal fails the switch, so the next account never activates over the old routes.
 async function cleanUpManagedRelayAccount(): Promise<void> {
   const [removal, tokenReset] = await Promise.all([
@@ -46,23 +57,36 @@ async function cleanUpManagedRelayAccount(): Promise<void> {
       reportFailure: false,
       reportDefect: false,
     }),
-    settleAsyncResult(() =>
-      runtime.runPromiseExit(
-        ManagedRelay.ManagedRelayClient.pipe(Effect.flatMap((client) => client.resetTokenCache)),
-      ),
-    ),
+    resetRelayTokenCache(),
   ]);
   reportAtomCommandResult(tokenReset, { label: "cloud account cleanup" });
   if (removal._tag !== "Success") throw squashAtomCommandFailure(removal);
 }
 
-const managedRelayAccountService = createCloudAccountService<ClerkInstance>({
-  deactivate: deactivateManagedRelayAuthentication,
-  detach: deactivateManagedRelayAuthentication,
-  cleanUp: cleanUpManagedRelayAccount,
-  activate: ({ source, accountId }) =>
-    activateManagedRelayAuthentication(accountId, clerkTokenReader(source)),
-});
+const managedRelayAccountService = multiAccountEnabled
+  ? createMultiAccountManagedRelayService({
+      registry: appAtomRegistry,
+      relayTokenOptions: resolveRelayClerkTokenOptions,
+      removeRelayRoutes: () =>
+        void runAtomCommand(
+          appAtomRegistry,
+          environmentCatalog.removeRelayEnvironments,
+          undefined,
+          {
+            label: "cloud account switch",
+          },
+        ),
+      resetRelayTokenCache: async () =>
+        reportAtomCommandResult(await resetRelayTokenCache(), { label: "cloud account cleanup" }),
+      cleanUpAllAccounts: cleanUpManagedRelayAccount,
+    })
+  : createCloudAccountService<ClerkInstance>({
+      deactivate: deactivateManagedRelayAuthentication,
+      detach: deactivateManagedRelayAuthentication,
+      cleanUp: cleanUpManagedRelayAccount,
+      activate: ({ source, accountId }) =>
+        activateManagedRelayAuthentication(accountId, clerkTokenReader(source)),
+    });
 
 export function ManagedRelayAuthProvider({ children }: { readonly children: ReactNode }) {
   // ClerkProvider creates the Clerk instance and owns its lifetime, so the
